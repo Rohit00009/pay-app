@@ -62,33 +62,33 @@ const signinBody = zod.object({
 router.post("/signin", async (req, res) => {
   const { success } = signinBody.safeParse(req.body);
   if (!success) {
-    return res.status(411).json({
-      message: "Incorrect inputs",
-    });
+    return res.status(400).json({ message: "Incorrect inputs" });
   }
 
-  const user = await User.findOne({
-    username: req.body.username,
-    password: req.body.password,
-  });
+  try {
+    // Find user by username only
+    const user = await User.findOne({ username: req.body.username });
+    if (!user) {
+      return res.status(400).json({ message: "User not found" });
+    }
 
-  if (user) {
-    const token = jwt.sign(
-      {
-        userId: user._id,
-      },
-      JWT_SECRET
+    // Compare plaintext password with hashed password
+    const isPasswordValid = await bcrypt.compare(
+      req.body.password,
+      user.password
     );
+    if (!isPasswordValid) {
+      return res.status(400).json({ message: "Invalid password" });
+    }
 
-    res.json({
-      token: token,
-    });
-    return;
+    // Generate JWT
+    const token = jwt.sign({ userId: user._id }, JWT_SECRET);
+
+    res.json({ token });
+  } catch (err) {
+    console.error("Signin error:", err);
+    res.status(500).json({ message: "Internal server error" });
   }
-
-  res.status(411).json({
-    message: "Error while logging in",
-  });
 });
 
 //update user info
@@ -138,6 +138,23 @@ router.get("/bulk", async (req, res) => {
       _id: user._id,
     })),
   });
+});
+
+// Get current logged-in user
+router.get("/me", authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId).select(
+      "username firstname lastname"
+    );
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    res.json({ user });
+  } catch (err) {
+    console.error("Fetch current user error:", err);
+    res.status(500).json({ message: "Internal server error" });
+  }
 });
 
 module.exports = router;
